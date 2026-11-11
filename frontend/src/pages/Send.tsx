@@ -69,7 +69,7 @@ export default function Send() {
     };
     source.onerror = () => source.close();
     return () => source.close();
-  }, [job?.id, job?.status]);
+  }, [job?.id]);
 
   const openPreview = async (path: string, nextRegion?: Region) => {
     setLoadingPreview(true);
@@ -173,6 +173,17 @@ export default function Send() {
     void startJob();
   };
 
+  const cancelSend = async () => {
+    if (!job) return;
+    setJob({ ...job, status: "cancelling" });
+    try {
+      const updated = await api.cancelJob(job.id);
+      setJob((current) => (current && current.id === updated.id ? { ...current, status: updated.status } : updated));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel the send");
+    }
+  };
+
   const selectedCount = selected.size;
   const jobActive = Boolean(job && ACTIVE.has(job.status));
   const regionFiles = useMemo(() => files.filter((file) => file.region === region), [files, region]);
@@ -256,8 +267,8 @@ export default function Send() {
                 {dryRun ? `Dry-run ${selectedCount}` : `Send ${selectedCount} live`}
               </button>
               {jobActive && job && (
-                <button type="button" onClick={() => void api.cancelJob(job.id)} className="btn-secondary">
-                  Cancel
+                <button type="button" onClick={() => void cancelSend()} disabled={job.status === "cancelling"} className="btn-danger">
+                  {job.status === "cancelling" ? "Stopping…" : "Cancel send"}
                 </button>
               )}
             </div>
@@ -362,13 +373,20 @@ export default function Send() {
 
       {(job || events.length > 0) && (
         <section className="card">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Live progress</h2>
-            {job && (
-              <p className="text-sm text-slate-500">
-                {job.status} · sent {job.sent} · failed {job.failed} · skipped {job.skipped}
-              </p>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {job && (
+                <p className="text-sm text-slate-500">
+                  {job.status} · sent {job.sent} · failed {job.failed} · skipped {job.skipped}
+                </p>
+              )}
+              {jobActive && job && (
+                <button type="button" onClick={() => void cancelSend()} disabled={job.status === "cancelling"} className="btn-danger">
+                  {job.status === "cancelling" ? "Stopping…" : "Cancel send"}
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex flex-col gap-1 rounded-lg bg-slate-950 p-3 font-mono text-xs text-slate-100">
             {events.length === 0 && <p>Waiting for events…</p>}

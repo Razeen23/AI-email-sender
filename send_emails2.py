@@ -16,6 +16,7 @@ import os
 import re
 import smtplib
 import sys
+import threading
 import time
 from email.message import EmailMessage
 from pathlib import Path
@@ -352,10 +353,36 @@ def _ollama_body(
     config: dict,
     logger: logging.Logger,
     ollama_state: dict | None,
+    cancel_event: threading.Event | None = None,
 ) -> str | None:
+    if cancel_event is not None and cancel_event.is_set():
+        return None
     payload = {"model": config["ollama_model"], "prompt": prompt, "stream": False}
+    session = requests.Session()
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["resp"] = session.post(url, json=payload, timeout=120)
+        except Exception as exc:  # noqa: BLE001
+            box["exc"] = exc
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    while worker.is_alive():
+        if cancel_event is not None and cancel_event.is_set():
+            session.close()
+            worker.join(timeout=0.2)
+            return None
+        worker.join(0.25)
+    if cancel_event is not None and cancel_event.is_set():
+        return None
+
     try:
-        resp = requests.post(url, json=payload, timeout=120)
+        exc = box.get("exc")
+        if exc is not None:
+            raise exc
+        resp = box["resp"]
         resp.raise_for_status()
         data = resp.json()
         body = (data.get("response") or "").strip()[:BODY_MAX_CHARS]
@@ -366,6 +393,8 @@ def _ollama_body(
             ollama_state["empty_body_warned"] = True
         return build_fallback_application_body(company, role, name, max_chars=BODY_MAX_CHARS)
     except requests.RequestException as e:
+        if cancel_event is not None and cancel_event.is_set():
+            return None
         if ollama_state is not None and not ollama_state.get("ollama_unreachable_warned"):
             logger.warning("Ollama request failed (%s); using template email body.", e)
             ollama_state["ollama_unreachable_warned"] = True
@@ -382,6 +411,7 @@ def generate_body(
     config: dict,
     logger: logging.Logger,
     ollama_state: dict | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> str | None:
     url = f"{config['ollama_base_url']}/api/generate"
     role_clean = _normalize_cell(role)
@@ -389,7 +419,7 @@ def generate_body(
     if is_cold_email(role_clean):
         logger.info("Cold email for %s (no role). Writing as an AI Full Stack Developer.", company_clean or "unnamed company")
         prompt = cold_prompt(company_clean, profile_text)
-        return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state)
+        return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state, cancel_event)
 
     has_jd = bool((job_description or "").strip())
     has_key_skills = bool((key_skills or "").strip())
@@ -451,7 +481,7 @@ Use this candidate profile to personalize the email:
 Candidate profile:
 {profile_text}"""
 
-    return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state)
+    return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state, cancel_event)
 
 
 def build_and_send(
