@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import AuthCard from "../components/AuthCard";
 import Field from "../components/Field";
+import { clearSetupSeen } from "../setup";
 
 export default function Login() {
   const { user, ready, setUser } = useAuth();
@@ -21,7 +22,10 @@ export default function Login() {
     setError(null);
     api
       .login(email, password)
-      .then(setUser)
+      .then((signedIn) => {
+        clearSetupSeen();
+        setUser(signedIn);
+      })
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
   };

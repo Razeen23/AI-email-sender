@@ -1,8 +1,34 @@
+# Secrets and local config
 .env
+.env.*
+!.env.example
+env.txt
+
+# Personal data: contacts, resumes, send history
+profile.txt
+data/
+logs/
+resumes/
+UAE_Excel/
+INR_Excel/
+.hiring-panel/
+*.xlsx
+*.xls
+~$*
+
+# Python
 venv/
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+
+# Frontend / local tooling
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+website/
+.cursor/
+
+# OS
+.DS_Store

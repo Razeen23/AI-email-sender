@@ -20,6 +20,14 @@ def _lines(value) -> list[str]:
     return []
 
 
+def _project_list(value) -> list[dict]:
+    projects = []
+    for item in value or []:
+        if isinstance(item, dict):
+            projects.append({"name": _text(item.get("name")), "tech": _text(item.get("tech")), "bullets": _lines(item.get("bullets"))})
+    return projects
+
+
 def _coerce(raw: dict) -> dict:
     skills = []
     for item in raw.get("skills") or []:
@@ -40,11 +48,8 @@ def _coerce(raw: dict) -> dict:
                 "bullets": _lines(item.get("bullets")),
             }
         )
-    projects = []
-    for item in raw.get("projects") or []:
-        if not isinstance(item, dict):
-            continue
-        projects.append({"name": _text(item.get("name")), "tech": _text(item.get("tech")), "bullets": _lines(item.get("bullets"))})
+    experience, moved = profile_service.split_out_projects(experience)
+    projects = moved + _project_list(raw.get("projects"))
     education = []
     for item in raw.get("education") or []:
         if not isinstance(item, dict):
@@ -76,11 +81,11 @@ def _coerce(raw: dict) -> dict:
     }
 
 
-def draft_from_file(filename: str, content: bytes) -> dict:
+def draft_from_file(filename: str, content: bytes, user_id: str) -> dict:
     text = document_service.read_document(filename, content)
     filled_by = "model"
     try:
-        raw = ai_service.extract_profile(text)
+        raw = ai_service.extract_profile(text, user_id=user_id)
         if not isinstance(raw, dict):
             raise ValueError("The model did not return profile fields.")
     except ValueError:

@@ -104,7 +104,36 @@ CREATE TABLE IF NOT EXISTS sends (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS uploads (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  extension TEXT NOT NULL,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  api_key_encrypted TEXT NOT NULL DEFAULT '',
+  base_url TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id TEXT PRIMARY KEY,
+  admin_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sends_user ON sends(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_uploads_user ON uploads(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_client ON admin_audit(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sends_dedup ON sends(user_id, company_key, role_key, email_key, status);
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -137,11 +166,44 @@ def connect():
         conn.close()
 
 
+MIGRATIONS = {
+    "jobs": {
+        "skills": "TEXT NOT NULL DEFAULT ''",
+        "resume_id": "TEXT",
+        "upload_id": "TEXT",
+        "resume_manual": "INTEGER NOT NULL DEFAULT 0",
+        "source": "TEXT NOT NULL DEFAULT 'list'",
+    },
+    "resumes": {
+        "target_role": "TEXT NOT NULL DEFAULT ''",
+        "skills": "TEXT NOT NULL DEFAULT ''",
+        "scan_status": "TEXT NOT NULL DEFAULT 'pending'",
+    },
+    "users": {
+        "is_admin": "INTEGER NOT NULL DEFAULT 0",
+        "is_disabled": "INTEGER NOT NULL DEFAULT 0",
+        "last_login_at": "TEXT NOT NULL DEFAULT ''",
+    },
+    "sessions": {
+        "impersonator_id": "TEXT",
+    },
+    "ai_settings": {
+        "base_url": "TEXT NOT NULL DEFAULT ''",
+    },
+    "profiles": {
+        "email_style": "TEXT NOT NULL DEFAULT 'formal'",
+        "achievement_method": "TEXT NOT NULL DEFAULT 'car'",
+        "extra_instructions": "TEXT NOT NULL DEFAULT ''",
+        "style_saved": "INTEGER NOT NULL DEFAULT 0",
+    },
+}
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
-        columns = _column_names(conn, "jobs")
-        if "skills" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN skills TEXT NOT NULL DEFAULT ''")
-        if "resume_id" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN resume_id TEXT")
+        for table, wanted in MIGRATIONS.items():
+            columns = _column_names(conn, table)
+            for name, definition in wanted.items():
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")

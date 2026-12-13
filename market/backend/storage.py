@@ -42,6 +42,16 @@ def generated_name_path(user_id: str, job_id: str) -> Path:
     return generated_dir(user_id) / f"{job_id}.name"
 
 
+def uploads_dir(user_id: str) -> Path:
+    return user_root(user_id) / "uploads"
+
+
+def upload_file_path(user_id: str, upload_id: str, extension: str) -> Path:
+    if not is_hex_id(upload_id) or extension not in {"xlsx", "csv"}:
+        raise ValueError("Invalid upload.")
+    return uploads_dir(user_id) / f"{upload_id}.{extension}"
+
+
 def resume_library_dir(user_id: str) -> Path:
     return user_root(user_id) / "resumes"
 

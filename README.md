@@ -143,3 +143,23 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 t2
 cd /Users/razeen/Projects/AI-projects/email-sender/frontend
 npm run dev
+
+
+
+Terminal 1: backend (port 8001)
+
+
+cd ~/Projects/AI-projects/email-sender/market
+source .venv/bin/activate
+uvicorn backend.main:app --host 127.0.0.1 --port 8001 --reload
+
+
+Terminal 2: frontend (port 5174)
+
+cd ~/Projects/AI-projects/email-sender/market/frontend
+npm run dev
+
+Showcase site (port 5175)
+
+cd ~/Projects/AI-projects/email-sender/website
+npm run dev

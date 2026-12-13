@@ -18,6 +18,36 @@ class LoginIn(BaseModel):
 class UserOut(BaseModel):
     id: str
     email: str
+    is_admin: bool = False
+    impersonated_by: str | None = None
+
+
+EmailStyle = Literal["very_formal", "formal", "casual", "very_casual", "genz"]
+AchievementMethod = Literal["car", "star", "par", "xyz"]
+
+
+class StyleIn(BaseModel):
+    email_style: EmailStyle = "formal"
+    achievement_method: AchievementMethod = "car"
+    extra_instructions: str = Field(default="", max_length=300)
+
+
+class StyleOut(StyleIn):
+    saved: bool = False
+
+
+class SetupStepOut(BaseModel):
+    key: str
+    label: str
+    done: bool
+    optional: bool = False
+    link: str
+
+
+class SetupOut(BaseModel):
+    complete: bool
+    percent: int
+    steps: list[SetupStepOut]
 
 
 class SkillIn(BaseModel):
@@ -26,19 +56,19 @@ class SkillIn(BaseModel):
     items: str = ""
 
 
+class ProjectIn(BaseModel):
+    id: str = ""
+    name: str = ""
+    tech: str = ""
+    bullets: list[str] = Field(default_factory=list)
+
+
 class ExperienceIn(BaseModel):
     id: str = ""
     title: str = ""
     company: str = ""
     dates: str = ""
     location: str = ""
-    bullets: list[str] = Field(default_factory=list)
-
-
-class ProjectIn(BaseModel):
-    id: str = ""
-    name: str = ""
-    tech: str = ""
     bullets: list[str] = Field(default_factory=list)
 
 
@@ -93,6 +123,14 @@ class ResumeOut(BaseModel):
     filename: str
     is_default: bool
     created_at: str
+    target_role: str = ""
+    skills: str = ""
+    scan_status: str = "pending"
+
+
+class ResumeDetailsIn(BaseModel):
+    target_role: str = Field(default="", max_length=120)
+    skills: str = Field(default="", max_length=1500)
 
 
 class ResumeChoiceIn(BaseModel):
@@ -108,6 +146,34 @@ class MailboxIn(BaseModel):
     password: str = ""
 
 
+AiProvider = Literal["ollama", "openai", "anthropic", "gemini", "grok", "custom"]
+
+
+class AiIn(BaseModel):
+    provider: AiProvider
+    model: str = Field(min_length=1, max_length=120)
+    api_key: str = ""
+    base_url: str = ""
+
+
+class AiModelsIn(BaseModel):
+    provider: AiProvider
+    api_key: str = ""
+    base_url: str = ""
+
+
+class AiModelsOut(BaseModel):
+    models: list[str]
+
+
+class AiOut(BaseModel):
+    provider: AiProvider
+    model: str
+    base_url: str = ""
+    key_set: bool
+    reachable: bool
+
+
 class MailboxOut(BaseModel):
     configured: bool
     host: str
@@ -118,6 +184,11 @@ class MailboxOut(BaseModel):
     password_set: bool
 
 
+class JobMatchIn(BaseModel):
+    country_id: str
+    reassign: bool = False
+
+
 class JobIn(BaseModel):
     company: str = ""
     role: str = ""
@@ -126,6 +197,7 @@ class JobIn(BaseModel):
     skills: str = ""
     country_id: str | None = None
     referral_name: str = ""
+    source: Literal["list", "single"] = "list"
 
 
 class JobOut(BaseModel):
@@ -146,8 +218,17 @@ class JobOut(BaseModel):
 class UploadOut(BaseModel):
     created: int
     skipped: list[str]
+    skipped_count: int = 0
     columns: list[str] = Field(default_factory=list)
     jobs: list[JobOut] = Field(default_factory=list)
+
+
+class UploadRecordOut(BaseModel):
+    id: str
+    filename: str
+    row_count: int
+    created_at: str
+    expires_at: str
 
 
 class PreviewIn(BaseModel):
@@ -230,6 +311,44 @@ class StatsOut(BaseModel):
     total_attempts: int
     by_country: dict[str, int]
     recent: list[SendRowOut]
+
+
+class ClientSummaryOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    created_at: str
+    last_login_at: str
+    is_disabled: bool
+    setup_complete: bool
+    setup_percent: int
+    resume_count: int
+    mailbox_connected: bool
+    sent_today: int
+    sent_total: int
+
+
+class AuditOut(BaseModel):
+    action: str
+    admin_email: str
+    created_at: str
+
+
+class ClientDetailOut(BaseModel):
+    client: ClientSummaryOut
+    profile: ProfileOut
+    style: StyleOut
+    setup: SetupOut
+    countries: list[CountryOut]
+    resumes: list[ResumeOut]
+    mailbox: MailboxOut
+    uploads: list[UploadRecordOut]
+    sends: list[SendRowOut]
+    audit: list[AuditOut]
+
+
+class DisableIn(BaseModel):
+    disabled: bool
 
 
 class HealthOut(BaseModel):

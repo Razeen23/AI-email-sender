@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from backend.clock import new_id
-from backend.models.schemas import ProfileIn
+from backend.models.schemas import ProfileIn, ProjectIn, StyleIn
 from backend.repositories import profiles_repo
 from backend.storage import base_resume_path
 from backend.textutil import clip, valid_email
@@ -14,6 +14,29 @@ def _bullets(values: list[str]) -> list[str]:
 def _entry_id(value: str) -> str:
     value = value.strip()
     return value if value else new_id()
+
+
+def _projects(items: list[ProjectIn], limit: int) -> list[dict]:
+    projects = []
+    for item in items[:limit]:
+        name = clip(item.name, 120)
+        tech = clip(item.tech, 200)
+        bullets = _bullets(item.bullets)
+        if not any([name, tech, bullets]):
+            continue
+        projects.append({"id": _entry_id(item.id), "name": name, "tech": tech, "bullets": bullets})
+    return projects
+
+
+def split_out_projects(experience: list[dict]) -> tuple[list[dict], list[dict]]:
+    jobs: list[dict] = []
+    projects: list[dict] = []
+    for entry in experience:
+        if jobs and not entry.get("company", "").strip() and not entry.get("location", "").strip():
+            projects.append({"name": entry.get("title", ""), "tech": "", "bullets": entry.get("bullets", [])})
+            continue
+        jobs.append(entry)
+    return jobs, projects
 
 
 def normalize(body: ProfileIn) -> dict:
@@ -46,14 +69,7 @@ def normalize(body: ProfileIn) -> dict:
                 "bullets": bullets,
             }
         )
-    projects = []
-    for item in body.projects[:25]:
-        name = clip(item.name, 120)
-        tech = clip(item.tech, 200)
-        bullets = _bullets(item.bullets)
-        if not any([name, tech, bullets]):
-            continue
-        projects.append({"id": _entry_id(item.id), "name": name, "tech": tech, "bullets": bullets})
+    projects = _projects(body.projects, 25)
     education = []
     for item in body.education[:15]:
         degree = clip(item.degree, 160)
@@ -85,9 +101,24 @@ def normalize(body: ProfileIn) -> dict:
 def get_profile(user_id: str) -> dict:
     profile = profiles_repo.get(user_id)
     profile["has_base_resume"] = base_resume_path(user_id).exists()
+    profile["style"] = profiles_repo.get_style(user_id)
     return profile
 
 
 def save(user_id: str, body: ProfileIn) -> dict:
     profiles_repo.save(user_id, normalize(body))
     return get_profile(user_id)
+
+
+def get_style(user_id: str) -> dict:
+    return profiles_repo.get_style(user_id)
+
+
+def save_style(user_id: str, body: StyleIn) -> dict:
+    profiles_repo.save_style(
+        user_id,
+        email_style=body.email_style,
+        achievement_method=body.achievement_method,
+        extra_instructions=" ".join(body.extra_instructions.split())[:300],
+    )
+    return get_style(user_id)

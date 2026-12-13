@@ -8,7 +8,7 @@ from backend.clock import new_id
 from backend.models.schemas import SendIn
 from backend.paths import daily_cap, send_delay_seconds
 from backend.repositories import jobs_repo, sends_repo
-from backend.services import country_service, email_service, mailbox_service, profile_service, resume_service
+from backend.services import ai_service, country_service, email_service, mailbox_service, profile_service, resume_service
 from backend.textutil import clean_header, clip
 
 logger = logging.getLogger(__name__)
@@ -62,18 +62,6 @@ def process_item(user_id: str, item: dict, *, dry_run: bool, mailer=None) -> dic
         return _outcome(job_id, "", "failed", "That job is no longer on your list.", False)
     subject = clean_header(clip(str(item.get("subject", "")), 150))
     body = clip(str(item.get("body", "")).strip(), 8000)
-    if not subject or not body:
-        _record(
-            user_id,
-            job,
-            country_label="",
-            status="failed",
-            subject=subject,
-            body=body,
-            resume_filename="",
-            error="Preview the job before sending.",
-        )
-        return _outcome(job_id, job["company"], "failed", "Preview the job before sending.", False)
     attempted = False
     country_label = ""
     filename = ""
@@ -110,6 +98,12 @@ def process_item(user_id: str, item: dict, *, dry_run: bool, mailer=None) -> dic
             )
             return _outcome(job_id, job["company"], "failed", error, False)
         profile = profile_service.get_profile(user_id)
+        if not subject or not body:
+            if not profile["name"].strip():
+                raise ValueError("Add your name on the Profile page before sending.")
+            written = ai_service.write_email(profile=profile, country=country, job=job, user_id=user_id)
+            subject = clean_header(clip(written["subject"], 150))
+            body = clip(written["body"], 8000)
         mode = item.get("resume_mode") or "own"
         file_attachment = resume_service.attachment(
             user_id,
@@ -199,9 +193,6 @@ class SendRunner:
             raise ValueError(f"Send up to {daily_cap()} jobs at a time.")
         if not body.dry_run:
             mailbox_service.require_ready(user_id)
-        for item in body.items:
-            if not item.subject.strip() or not item.body.strip():
-                raise ValueError("Each application needs a subject and a body. Preview the jobs first.")
         run_id = new_id()
         run = {
             "id": run_id,
@@ -237,6 +228,14 @@ class SendRunner:
                 self._runs[run_id]["error"] = "Could not start the send."
             raise
         return self.get(user_id, run_id)
+
+    def active(self, user_id: str) -> dict | None:
+        with self._lock:
+            run_id = next(
+                (key for key, run in self._runs.items() if run["user_id"] == user_id and run["status"] == "running"),
+                None,
+            )
+        return self.get(user_id, run_id) if run_id else None
 
     def get(self, user_id: str, run_id: str) -> dict:
         with self._lock:

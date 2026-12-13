@@ -5,9 +5,22 @@ from io import BytesIO
 import pandas as pd
 
 from backend.models.schemas import JobIn
-from backend.repositories import countries_repo, jobs_repo, resumes_repo
+from backend.paths import upload_retention_days
+from backend.repositories import countries_repo, jobs_repo, resumes_repo, uploads_repo
 from backend.services import country_service, resume_library_service
+from backend.storage import upload_file_path, uploads_dir
 from backend.textutil import clip, norm_key, valid_email
+
+TEMPLATE_COLUMNS = ["company name", "role", "email", "job description", "skills", "country", "referral name"]
+TEMPLATE_EXAMPLE = [
+    "Zoho",
+    "Frontend Developer",
+    "careers@zoho.example",
+    "Build React interfaces for our CRM. 2+ years of React and TypeScript.",
+    "React, TypeScript, REST APIs",
+    "India",
+    "",
+]
 
 COLUMN_ALIASES = {
     "company": "company",
@@ -88,10 +101,27 @@ def create(user_id: str, body: JobIn) -> dict:
         job_description=clip(body.job_description, 12000),
         skills=clip(body.skills, 2000),
         country_id=country_id,
-        resume_id=resume_library_service.default_resume_id(user_id, country_id),
+        resume_id=resume_library_service.best_resume_id(user_id, country_id, body.role, body.skills, body.job_description),
         referral_name=clip(body.referral_name, 120),
+        source=body.source,
     )
     return _with_label(user_id, job)
+
+
+def match_for_country(user_id: str, country_id: str, *, reassign: bool) -> list[dict]:
+    country_service.require(user_id, country_id)
+    jobs_repo.set_list_country(user_id, country_id, only_missing=not reassign)
+    rematch(user_id)
+    return list_jobs(user_id)
+
+
+def rematch(user_id: str) -> None:
+    for job in jobs_repo.list_unpinned(user_id):
+        best = resume_library_service.best_resume_id(
+            user_id, job["country_id"], job["role"], job["skills"], job["job_description"]
+        )
+        if best != job["resume_id"]:
+            jobs_repo.set_resume(user_id, job["id"], best, manual=False)
 
 
 def assign_resume(user_id: str, job_id: str, resume_id: str) -> dict:
@@ -166,6 +196,57 @@ def _this_file_columns(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.loc[:, kept]
 
 
+def _store_upload(user_id: str, filename: str, content: bytes) -> dict:
+    extension = "csv" if filename.lower().endswith(".csv") else "xlsx"
+    name = filename.replace("\\", "/").split("/")[-1].strip()[:180] or f"jobs.{extension}"
+    upload = uploads_repo.create(user_id, filename=name, extension=extension, retention_days=upload_retention_days())
+    uploads_dir(user_id).mkdir(parents=True, exist_ok=True)
+    upload_file_path(user_id, upload["id"], extension).write_bytes(content)
+    return upload
+
+
+def list_uploads(user_id: str) -> list[dict]:
+    return uploads_repo.list_for_user(user_id)
+
+
+def upload_for_download(user_id: str, upload_id: str):
+    upload = uploads_repo.get(user_id, upload_id)
+    if not upload:
+        raise ValueError("That upload is not on your account. Uploads are deleted after their retention period.")
+    path = upload_file_path(user_id, upload_id, upload["extension"])
+    if not path.exists():
+        raise ValueError("That upload file is missing.")
+    media = (
+        "text/csv"
+        if upload["extension"] == "csv"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return path, upload["filename"], media
+
+
+def template_xlsx() -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    workbook = Workbook()
+    jobs_sheet = workbook.active
+    jobs_sheet.title = "Jobs"
+    jobs_sheet.append(TEMPLATE_COLUMNS)
+    example_sheet = workbook.create_sheet("Example")
+    example_sheet.append(TEMPLATE_COLUMNS)
+    example_sheet.append(TEMPLATE_EXAMPLE)
+    widths = [22, 26, 30, 60, 32, 14, 18]
+    for sheet in (jobs_sheet, example_sheet):
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for index, width in enumerate(widths):
+            sheet.column_dimensions[chr(ord("A") + index)].width = width
+    workbook.active = 0
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
 def import_spreadsheet(user_id: str, filename: str, content: bytes, default_country_id: str) -> dict:
     if len(content) > 2_000_000:
         raise ValueError("Spreadsheet must be under 2 MB.")
@@ -194,6 +275,7 @@ def import_spreadsheet(user_id: str, filename: str, content: bytes, default_coun
     records = frame.to_dict(orient="records")
     if len(records) > 500:
         raise ValueError("Upload 500 rows or fewer.")
+    upload = _store_upload(user_id, filename, content)
     jobs_repo.delete_all(user_id)
     for index, record in enumerate(records, start=2):
         company = clip(_cell(record, "company"), 160)
@@ -205,16 +287,26 @@ def import_spreadsheet(user_id: str, filename: str, content: bytes, default_coun
             skipped.append(f"Row {index}: email is missing or invalid.")
             continue
         country_id = _match_country(countries, _cell(record, "country"), default_id)
+        description = clip(_cell(record, "job_description"), 12000)
+        skills = clip(_cell(record, "skills"), 2000)
         job = jobs_repo.create(
             user_id,
             company=company,
             role=role,
             contact_email=email,
-            job_description=clip(_cell(record, "job_description"), 12000),
-            skills=clip(_cell(record, "skills"), 2000),
+            job_description=description,
+            skills=skills,
             country_id=country_id,
-            resume_id=resume_library_service.default_resume_id(user_id, country_id),
+            resume_id=resume_library_service.best_resume_id(user_id, country_id, role, skills, description),
             referral_name=clip(_cell(record, "referral"), 120),
+            upload_id=upload["id"],
         )
         created_jobs.append(_with_label(user_id, job))
-    return {"created": len(created_jobs), "skipped": skipped[:50], "jobs": created_jobs, "columns": columns}
+    uploads_repo.set_row_count(upload["id"], len(created_jobs))
+    return {
+        "created": len(created_jobs),
+        "skipped": skipped[:50],
+        "skipped_count": len(skipped),
+        "jobs": created_jobs,
+        "columns": columns,
+    }

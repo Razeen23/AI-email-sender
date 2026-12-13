@@ -17,12 +17,22 @@ def history(user: dict = Depends(require_user)):
 
 @router.post("", response_model=RunOut)
 def start_send(body: SendIn, user: dict = Depends(require_user)):
+    if user["impersonated_by"] and not body.dry_run:
+        raise HTTPException(
+            status_code=403,
+            detail="Live sends are blocked while you are signed in as a client. Use a dry run, or ask the client to send.",
+        )
     try:
         return send_service.runner.start(user["id"], body)
     except JobBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/runs/active", response_model=RunOut | None)
+def active_run(user: dict = Depends(require_user)):
+    return send_service.runner.active(user["id"])
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

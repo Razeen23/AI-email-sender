@@ -22,6 +22,15 @@ def save_mailbox(body: MailboxIn, user: dict = Depends(require_user)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/test-email")
+def send_test_email(user: dict = Depends(require_user)):
+    try:
+        sent_to = mailbox_service.send_test_email(user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "sent_to": sent_to}
+
+
 @router.post("/test", response_model=MailboxOut)
 def test_mailbox(body: MailboxIn, user: dict = Depends(require_user)):
     try:

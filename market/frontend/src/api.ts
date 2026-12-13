@@ -1,4 +1,25 @@
-import type { Country, Health, Job, Mailbox, Preview, Profile, ProfileDraft, ResumeMode, Run, SendRow, Stats, StoredResume, User } from "./types";
+import type {
+  AiProvider,
+  AiSettings,
+  ClientDetail,
+  ClientSummary,
+  Country,
+  Health,
+  Job,
+  Mailbox,
+  Preview,
+  Profile,
+  ProfileDraft,
+  ResumeMode,
+  Run,
+  SendRow,
+  Setup,
+  Stats,
+  StoredResume,
+  Style,
+  UploadRecord,
+  User,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -53,6 +74,18 @@ export const api = {
   login: (email: string, password: string) =>
     request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }, false),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }, false),
+  stopImpersonating: () => request<User>("/api/auth/stop-impersonating", { method: "POST" }),
+  setup: () => request<Setup>("/api/setup"),
+  style: () => request<Style>("/api/profile/style"),
+  saveStyle: (payload: Omit<Style, "saved">) =>
+    request<Style>("/api/profile/style", { method: "PUT", body: JSON.stringify(payload) }),
+  uploads: () => request<UploadRecord[]>("/api/jobs/uploads"),
+  sendTestEmail: () => request<{ ok: boolean; sent_to: string }>("/api/mailbox/test-email", { method: "POST" }),
+  adminClients: () => request<ClientSummary[]>("/api/admin/clients"),
+  adminClient: (id: string) => request<ClientDetail>(`/api/admin/clients/${id}`),
+  adminSetDisabled: (id: string, disabled: boolean) =>
+    request<ClientSummary>(`/api/admin/clients/${id}/disabled`, { method: "POST", body: JSON.stringify({ disabled }) }),
+  adminImpersonate: (id: string) => request<User>(`/api/admin/clients/${id}/impersonate`, { method: "POST" }),
   health: () => request<Health>("/api/health", {}, false),
   stats: () => request<Stats>("/api/stats"),
   history: () => request<SendRow[]>("/api/sends"),
@@ -76,6 +109,12 @@ export const api = {
     body.append("file", file);
     return request<StoredResume>("/api/resumes", { method: "POST", body });
   },
+  updateResumeDetails: (id: string, targetRole: string, skills: string) =>
+    request<StoredResume>(`/api/resumes/${id}/details`, {
+      method: "PUT",
+      body: JSON.stringify({ target_role: targetRole, skills }),
+    }),
+  rescanResume: (id: string) => request<StoredResume>(`/api/resumes/${id}/scan`, { method: "POST" }),
   makeDefaultResume: (id: string) => request<StoredResume>(`/api/resumes/${id}/default`, { method: "POST" }),
   deleteCountryResume: (id: string) => request<{ ok: boolean }>(`/api/resumes/${id}`, { method: "DELETE" }),
   fillFromResume: (id: string) => request<ProfileDraft>(`/api/resumes/${id}/fill`, { method: "POST" }),
@@ -85,12 +124,21 @@ export const api = {
   updateCountry: (id: string, payload: Omit<Country, "id">) =>
     request<Country>(`/api/countries/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteCountry: (id: string) => request<{ ok: boolean }>(`/api/countries/${id}`, { method: "DELETE" }),
+  ai: () => request<AiSettings>("/api/ai"),
+  aiModels: (payload: { provider: AiProvider; api_key: string; base_url: string }) =>
+    request<{ models: string[] }>("/api/ai/models", { method: "POST", body: JSON.stringify(payload) }),
+  saveAi: (payload: { provider: AiProvider; model: string; api_key: string; base_url: string }) =>
+    request<AiSettings>("/api/ai", { method: "PUT", body: JSON.stringify(payload) }),
+  testAi: (payload: { provider: AiProvider; model: string; api_key: string; base_url: string }) =>
+    request<AiSettings>("/api/ai/test", { method: "POST", body: JSON.stringify(payload) }),
   mailbox: () => request<Mailbox>("/api/mailbox"),
   saveMailbox: (payload: Mailbox & { password: string }) =>
     request<Mailbox>("/api/mailbox", { method: "PUT", body: JSON.stringify(payload) }),
   testMailbox: (payload: Mailbox & { password: string }) =>
     request<Mailbox>("/api/mailbox/test", { method: "POST", body: JSON.stringify(payload) }),
   jobs: () => request<Job[]>("/api/jobs"),
+  matchJobs: (countryId: string, reassign: boolean) =>
+    request<Job[]>("/api/jobs/match", { method: "POST", body: JSON.stringify({ country_id: countryId, reassign }) }),
   createJob: (payload: {
     company: string;
     role: string;
@@ -99,6 +147,7 @@ export const api = {
     skills: string;
     country_id: string | null;
     referral_name: string;
+    source?: "list" | "single";
   }) => request<Job>("/api/jobs", { method: "POST", body: JSON.stringify(payload) }),
   setJobResume: (id: string, resumeId: string) =>
     request<Job>(`/api/jobs/${id}/resume`, { method: "PUT", body: JSON.stringify({ resume_id: resumeId }) }),
@@ -107,14 +156,20 @@ export const api = {
     const body = new FormData();
     body.append("file", file);
     body.append("country_id", countryId);
-    return request<{ created: number; skipped: string[]; columns: string[]; jobs: Job[] }>("/api/jobs/upload", { method: "POST", body });
+    return request<{ created: number; skipped: string[]; skipped_count: number; columns: string[]; jobs: Job[] }>("/api/jobs/upload", {
+      method: "POST",
+      body,
+    });
   },
   preview: (jobIds: string[], countryId: string, resumeMode: ResumeMode) =>
     request<Preview[]>("/api/jobs/preview", {
       method: "POST",
       body: JSON.stringify({ job_ids: jobIds, country_id: countryId, resume_mode: resumeMode }),
     }),
-  startSend: (dryRun: boolean, items: Array<{ job_id: string; subject: string; body: string; resume_mode: ResumeMode; resume_id: string; country_id: string }>) =>
-    request<Run>("/api/sends", { method: "POST", body: JSON.stringify({ dry_run: dryRun, items }) }),
+  startSend: (
+    dryRun: boolean,
+    items: Array<{ job_id: string; subject?: string; body?: string; resume_mode?: ResumeMode; resume_id?: string; country_id?: string }>,
+  ) => request<Run>("/api/sends", { method: "POST", body: JSON.stringify({ dry_run: dryRun, items }) }),
   sendRun: (id: string) => request<Run>(`/api/sends/runs/${id}`),
+  activeRun: () => request<Run | null>("/api/sends/runs/active"),
 };

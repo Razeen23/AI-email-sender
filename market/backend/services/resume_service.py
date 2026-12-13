@@ -51,7 +51,7 @@ ul {{ margin: 0 0 6px 18px; }}
 
 
 def generate(user_id: str, profile: dict, country: dict, job: dict) -> dict:
-    markdown_text = ai_service.write_resume(profile=profile, country=country, job=job)
+    markdown_text = ai_service.write_resume(profile=profile, country=country, job=job, user_id=user_id)
     folder = generated_dir(user_id)
     folder.mkdir(parents=True, exist_ok=True)
     generated_markdown_path(user_id, job["id"]).write_text(markdown_text, encoding="utf-8")
