@@ -91,6 +91,34 @@ def save(user_id: str, profile: dict) -> None:
         )
 
 
+def get_style(user_id: str) -> dict:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT email_style, achievement_method, extra_instructions, style_saved FROM profiles WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    if not row:
+        return {"email_style": "formal", "achievement_method": "car", "extra_instructions": "", "saved": False}
+    return {
+        "email_style": row["email_style"],
+        "achievement_method": row["achievement_method"],
+        "extra_instructions": row["extra_instructions"],
+        "saved": bool(row["style_saved"]),
+    }
+
+
+def save_style(user_id: str, *, email_style: str, achievement_method: str, extra_instructions: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE profiles SET
+              email_style = ?, achievement_method = ?, extra_instructions = ?, style_saved = 1, updated_at = ?
+            WHERE user_id = ?
+            """,
+            (email_style, achievement_method, extra_instructions, now_iso(), user_id),
+        )
+
+
 def set_base_filename(user_id: str, filename: str) -> None:
     with connect() as conn:
         conn.execute(

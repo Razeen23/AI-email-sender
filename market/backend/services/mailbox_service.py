@@ -127,6 +127,23 @@ def test_connection(user_id: str, body: MailboxIn) -> dict:
     return save(user_id, body)
 
 
+def send_test_email(user_id: str) -> str:
+    creds = credentials(user_id)
+    email_service.send_message(
+        host=creds["host"],
+        port=creds["port"],
+        username=creds["username"],
+        password=creds["password"],
+        from_name=creds["from_name"],
+        from_email=creds["from_email"],
+        to_email=creds["from_email"],
+        subject="Apply Desk test email",
+        body="Your mailbox is connected. Applications will be sent from this address.",
+        attachment=None,
+    )
+    return creds["from_email"]
+
+
 def credentials(user_id: str) -> dict:
     row = mailbox_repo.get(user_id)
     if not row:

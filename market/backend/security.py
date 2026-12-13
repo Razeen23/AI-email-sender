@@ -8,7 +8,9 @@ from cryptography.fernet import Fernet, InvalidToken
 from backend.paths import DATA_DIR
 
 SESSION_COOKIE = "session"
+ADMIN_SESSION_COOKIE = "admin_session"
 SESSION_DAYS = 14
+IMPERSONATION_HOURS = 1
 
 
 def hash_password(password: str) -> str:

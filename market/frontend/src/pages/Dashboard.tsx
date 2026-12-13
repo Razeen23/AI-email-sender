@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatDate } from "../api";
 import PageHeader from "../components/PageHeader";
+import ProgressRing from "../components/ProgressRing";
 import StatusBadge from "../components/StatusBadge";
-import type { Profile, Stats } from "../types";
+import { useSetup } from "../setup";
+import type { Stats } from "../types";
 
 const cards = [
   { key: "today_sent", label: "Sent today", hint: "Live emails today" },
@@ -16,12 +18,11 @@ const cards = [
 
 export default function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const { setup } = useSetup();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.stats().then(setStats).catch((err: Error) => setError(err.message));
-    api.profile().then(setProfile).catch(() => undefined);
   }, []);
 
   if (error) return <p className="text-sm text-rose-600">{error}</p>;
@@ -39,12 +40,17 @@ export default function Dashboard() {
         }
       />
 
-      {profile && !profile.name && (
-        <article className="card">
-          <h2 className="font-semibold">Finish your profile</h2>
-          <p className="text-sm text-slate-500">Add your name and experience before previewing an application.</p>
-          <Link to="/profile" className="btn-primary w-fit">
-            Open profile
+      {setup && !setup.complete && (
+        <article className="card flex-row flex-wrap items-center gap-6">
+          <ProgressRing percent={setup.percent} size={88} stroke={8} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h2 className="font-semibold">Your setup is {setup.percent}% complete</h2>
+            <p className="text-sm text-slate-500">
+              {setup.steps.filter((step) => !step.optional && !step.done).length} step(s) left before your applications are ready to send.
+            </p>
+          </div>
+          <Link to="/setup" className="btn-primary">
+            Continue setup
           </Link>
         </article>
       )}

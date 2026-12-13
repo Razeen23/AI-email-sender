@@ -578,7 +578,7 @@ def extract_contact_from_profile(profile_text: str) -> dict:
         if re.match(r"^email\s*:", line, re.I):
             contact["email"] = line.split(":", 1)[1].strip()
         elif re.match(r"^phone\s*\(", line, re.I) or re.match(r"^phone\s*:", line, re.I):
-            # e.g. "Phone (India): +91 9345035514" -> phone_display = "India: +91 9345035514"
+            # e.g. "Phone (India): +91 90000 00000" -> phone_display = "India: +91 90000 00000"
             val = line.split(":", 1)[1].strip() if ":" in line else ""
             if val and re.search(r"\+?\d", val):
                 if contact["phone"] is None:

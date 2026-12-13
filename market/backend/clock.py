@@ -21,5 +21,9 @@ def expires_iso(days: int) -> str:
     return (now_local() + timedelta(days=days)).isoformat(timespec="seconds")
 
 
+def expires_in_hours_iso(hours: int) -> str:
+    return (now_local() + timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
 def new_id() -> str:
     return uuid.uuid4().hex

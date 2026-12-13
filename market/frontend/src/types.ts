@@ -1,6 +1,61 @@
 export type User = {
   id: string;
   email: string;
+  is_admin: boolean;
+  impersonated_by: string | null;
+};
+
+export type EmailStyle = "very_formal" | "formal" | "casual" | "very_casual" | "genz";
+export type AchievementMethod = "car" | "star" | "par" | "xyz";
+
+export type Style = {
+  email_style: EmailStyle;
+  achievement_method: AchievementMethod;
+  extra_instructions: string;
+  saved: boolean;
+};
+
+export type SetupStep = {
+  key: string;
+  label: string;
+  done: boolean;
+  optional: boolean;
+  link: string;
+};
+
+export type Setup = {
+  complete: boolean;
+  percent: number;
+  steps: SetupStep[];
+};
+
+export type UploadRecord = {
+  id: string;
+  filename: string;
+  row_count: number;
+  created_at: string;
+  expires_at: string;
+};
+
+export type ClientSummary = {
+  id: string;
+  email: string;
+  name: string;
+  created_at: string;
+  last_login_at: string;
+  is_disabled: boolean;
+  setup_complete: boolean;
+  setup_percent: number;
+  resume_count: number;
+  mailbox_connected: boolean;
+  sent_today: number;
+  sent_total: number;
+};
+
+export type AuditRow = {
+  action: string;
+  admin_email: string;
+  created_at: string;
 };
 
 export type Skill = {
@@ -63,6 +118,9 @@ export type StoredResume = {
   filename: string;
   is_default: boolean;
   created_at: string;
+  target_role: string;
+  skills: string;
+  scan_status: "pending" | "done" | "failed";
 };
 
 export type Country = {
@@ -159,6 +217,16 @@ export type Stats = {
   recent: SendRow[];
 };
 
+export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "grok" | "custom";
+
+export type AiSettings = {
+  provider: AiProvider;
+  model: string;
+  base_url: string;
+  key_set: boolean;
+  reachable: boolean;
+};
+
 export type Health = {
   ollama_reachable: boolean;
   ollama_base_url: string;
@@ -167,3 +235,16 @@ export type Health = {
 };
 
 export type ResumeMode = "own" | "generated";
+
+export type ClientDetail = {
+  client: ClientSummary;
+  profile: Profile;
+  style: Style;
+  setup: Setup;
+  countries: Country[];
+  resumes: StoredResume[];
+  mailbox: Mailbox;
+  uploads: UploadRecord[];
+  sends: SendRow[];
+  audit: AuditRow[];
+};

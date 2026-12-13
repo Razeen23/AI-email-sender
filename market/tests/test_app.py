@@ -135,9 +135,43 @@ def test_spreadsheet_import_matches_country_labels():
     assert response.status_code == 200, response.text
     assert response.json()["created"] == 2
     assert response.json()["skipped"]
+    assert response.json()["skipped_count"] == 1
     jobs = {job["company"]: job for job in client.get("/api/jobs").json()}
     assert jobs["Northwind"]["country_id"] == germany["id"]
     assert jobs["Contoso"]["country_id"] == remote["id"]
+
+
+def test_spreadsheet_rows_get_the_resume_that_matches_their_role():
+    client = register("match@example.com")
+    india = client.post("/api/countries", json={"label": "India", "location_line": "Chennai", "phone": ""}).json()
+    ids = {}
+    for name in ["Razeen-AI-Full-Stack-Developer.pdf", "Razeen-Front-End-Developer.pdf", "Razeen-Backend-Developer.pdf", "Generative-AI-Engineer.pdf"]:
+        saved = client.post("/api/resumes", data={"country_id": india["id"]}, files={"file": (name, PDF, "application/pdf")})
+        ids[name.split(".")[0]] = saved.json()["id"]
+    buffer = io.BytesIO()
+    pd.DataFrame(
+        [
+            {"Company": "A", "Role": "Frontend Developer", "Email": "a@a.example"},
+            {"Company": "B", "Role": "Senior Back-end Engineer", "Email": "b@b.example"},
+            {"Company": "C", "Role": "LLM Engineer", "Email": "c@c.example"},
+            {"Company": "D", "Role": "Fullstack Developer", "Email": "d@d.example"},
+            {"Company": "E", "Role": "Accountant", "Email": "e@e.example"},
+            {"Company": "F", "Role": "Software Engineer", "Email": "f@f.example"},
+        ]
+    ).to_excel(buffer, index=False)
+    response = client.post(
+        "/api/jobs/upload",
+        files={"file": ("jobs.xlsx", buffer.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"country_id": india["id"]},
+    )
+    assert response.status_code == 200, response.text
+    picked = {job["company"]: job["resume_id"] for job in client.get("/api/jobs").json()}
+    assert picked["A"] == ids["Razeen-Front-End-Developer"]
+    assert picked["B"] == ids["Razeen-Backend-Developer"]
+    assert picked["C"] == ids["Generative-AI-Engineer"]
+    assert picked["D"] == ids["Razeen-AI-Full-Stack-Developer"]
+    assert picked["E"] == ids["Razeen-AI-Full-Stack-Developer"]
+    assert picked["F"] == ids["Razeen-AI-Full-Stack-Developer"]
 
 
 def test_preview_dry_run_dedup_and_daily_cap(monkeypatch: pytest.MonkeyPatch):
@@ -323,6 +357,7 @@ def test_sheet_requires_email_and_allows_a_blank_role():
     body = response.json()
     assert body["created"] == 2
     assert body["skipped"]
+    assert body["skipped_count"] == 1
     jobs = {job["contact_email"]: job for job in client.get("/api/jobs").json()}
     assert jobs["hr@acme.example"]["role"] == ""
     assert jobs["hr@acme.example"]["skills"] == "SQL"
@@ -410,7 +445,7 @@ def test_document_fills_profile_fields(monkeypatch: pytest.MonkeyPatch):
     client = register("import@example.com")
     monkeypatch.setattr(
         "backend.services.profile_import_service.ai_service.extract_profile",
-        lambda _text: {
+        lambda _text, **_kwargs: {
             "name": "Ada Lovelace",
             "headline": "Analyst",
             "email": "ada.import@example.com",
@@ -429,7 +464,7 @@ def test_document_fills_profile_fields(monkeypatch: pytest.MonkeyPatch):
     assert body["skills"][0]["items"] == "SQL"
     assert client.get("/api/profile").json()["name"] == ""
 
-    def offline(_text):
+    def offline(_text, **_kwargs):
         raise ValueError("Ollama is not reachable.")
 
     monkeypatch.setattr("backend.services.profile_import_service.ai_service.extract_profile", offline)
@@ -441,3 +476,34 @@ def test_document_fills_profile_fields(monkeypatch: pytest.MonkeyPatch):
     assert fallback.json()["filled_by"] == "text"
     assert fallback.json()["email"] == "ada.import@example.com"
     assert fallback.json()["name"] == "Ada Lovelace"
+
+
+def test_ai_key_is_saved_and_not_returned(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("backend.services.ai_service.probe", lambda *_args, **_kwargs: None)
+    client = register("ai@example.com")
+    opened = client.get("/api/ai")
+    assert opened.status_code == 200
+    assert opened.json()["provider"] == "ollama"
+    assert opened.json()["key_set"] is False
+    missing = client.put("/api/ai", json={"provider": "openai", "model": "gpt-4.1-mini", "api_key": ""})
+    assert missing.status_code == 400
+    saved = client.put("/api/ai", json={"provider": "openai", "model": "gpt-4.1-mini", "api_key": "sk-test-key"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["provider"] == "openai"
+    assert saved.json()["model"] == "gpt-4.1-mini"
+    assert saved.json()["key_set"] is True
+    assert "sk-test-key" not in saved.text
+    kept = client.put("/api/ai", json={"provider": "openai", "model": "gpt-4.1", "api_key": ""})
+    assert kept.status_code == 200
+    assert kept.json()["key_set"] is True
+    switched = client.put("/api/ai", json={"provider": "gemini", "model": "gemini-2.5-flash", "api_key": ""})
+    assert switched.status_code == 400
+    user_id = client.get("/api/auth/me").json()["id"]
+    from backend.repositories import ai_repo
+    from backend.security import decrypt_secret
+
+    assert decrypt_secret(ai_repo.get(user_id)["api_key_encrypted"]) == "sk-test-key"
+    local = client.put("/api/ai", json={"provider": "ollama", "model": "llama3.2", "api_key": ""})
+    assert local.status_code == 200
+    assert local.json()["provider"] == "ollama"
+    assert local.json()["key_set"] is False

@@ -110,7 +110,7 @@ class JobRunner:
             for key in ("processed", "sent", "failed", "skipped", "total"):
                 if key in event:
                     self._job[key] = event[key]
-            if event.get("type") in {"started", "generating", "sending"}:
+            if event.get("type") in {"started", "generating", "sending"} and self._job["status"] != "cancelling":
                 self._job["status"] = "running"
 
     def _run(

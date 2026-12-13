@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from backend.deps import require_user
-from backend.models.schemas import ProfileDraftOut, ResumeOut
+from backend.models.schemas import ProfileDraftOut, ResumeDetailsIn, ResumeOut
 from backend.repositories import profiles_repo
 from backend.services import resume_library_service
 from backend.storage import base_resume_path, generated_name_path, generated_pdf_path
@@ -43,6 +43,22 @@ async def upload_resume(
 def make_default(resume_id: str, user: dict = Depends(require_user)):
     try:
         return resume_library_service.make_default(user["id"], resume_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/{resume_id}/details", response_model=ResumeOut)
+def update_details(resume_id: str, body: ResumeDetailsIn, user: dict = Depends(require_user)):
+    try:
+        return resume_library_service.update_details(user["id"], resume_id, body.target_role, body.skills)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{resume_id}/scan", response_model=ResumeOut)
+def rescan(resume_id: str, user: dict = Depends(require_user)):
+    try:
+        return resume_library_service.rescan(user["id"], resume_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

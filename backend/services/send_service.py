@@ -198,7 +198,11 @@ def run_send_job(
             config,
             logger,
             ollama_state=ollama_state,
+            cancel_event=cancel_event,
         )
+        if cancel_event and cancel_event.is_set():
+            _emit(progress, {"type": "cancelled", **counts, "total": total})
+            return {**counts, "total": total, "status": "cancelled"}
         if not body:
             counts["failed"] += 1
             counts["processed"] += 1
@@ -220,6 +224,9 @@ def run_send_job(
             continue
 
         body = _clean_body(body, resolved_region)
+        if cancel_event and cancel_event.is_set():
+            _emit(progress, {"type": "cancelled", **counts, "total": total})
+            return {**counts, "total": total, "status": "cancelled"}
         _emit(progress, {**base_event, "type": "sending", "resume_path": pdf_rel, "dry_run": dry_run})
         ok, err = build_and_send(to_email, company, role, body, resume_abs, config, dry_run, logger)
         log_email_send(

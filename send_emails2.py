@@ -16,6 +16,7 @@ import os
 import re
 import smtplib
 import sys
+import threading
 import time
 from email.message import EmailMessage
 from pathlib import Path
@@ -235,23 +236,53 @@ def load_profile(config: dict, logger: logging.Logger) -> str | None:
         return None
 
 
-DEFAULT_SIGNATURE_UAE = """Best regards,
-
-Razeen H
-razeen.official23@gmail.com
-+971 50 769 7208
-https://razeen-portfolio.vercel.app"""
-
-DEFAULT_SIGNATURE_INR = """Best regards,
-
-Razeen H
-razeen.official23@gmail.com
-+91 93450 35514
-https://razeen-portfolio.vercel.app"""
+def _signature_profile() -> dict[str, str]:
+    """Name, email, phones, and portfolio from env or local profile.txt."""
+    found = {
+        "name": os.environ.get("SIGNATURE_NAME", "").strip(),
+        "email": os.environ.get("SIGNATURE_EMAIL", "").strip() or os.environ.get("FROM_EMAIL", "").strip(),
+        "phone_inr": os.environ.get("SIGNATURE_PHONE_INR", "").strip(),
+        "phone_uae": os.environ.get("SIGNATURE_PHONE_UAE", "").strip(),
+        "url": os.environ.get("SIGNATURE_URL", "").strip(),
+    }
+    path = Path(os.environ.get("PROFILE_FILE", "profile.txt"))
+    if not path.is_file():
+        return found
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return found
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        key_l = key.strip().lower()
+        val = val.strip()
+        if not val:
+            continue
+        if key_l == "name" and not found["name"]:
+            found["name"] = val
+        elif key_l == "email" and not found["email"]:
+            found["email"] = val
+        elif key_l.startswith("phone") and "uae" in key_l and not found["phone_uae"]:
+            found["phone_uae"] = val
+        elif key_l.startswith("phone") and not found["phone_inr"]:
+            found["phone_inr"] = val
+        elif key_l in {"portfolio", "portfilio"} and not found["url"]:
+            found["url"] = val
+    return found
 
 
 def get_signature_block(region: str) -> str:
-    return DEFAULT_SIGNATURE_UAE if (region or "").strip().upper() == "UAE" else DEFAULT_SIGNATURE_INR
+    """Signature for sent emails. Contact details stay in local profile.txt or env."""
+    ident = _signature_profile()
+    phone = ident["phone_uae"] if (region or "").strip().upper() == "UAE" else ident["phone_inr"]
+    lines = ["Best regards,", ""]
+    for part in (ident["name"], ident["email"], phone, ident["url"]):
+        if part:
+            lines.append(part)
+    return "\n".join(lines).rstrip()
 
 
 _SIGN_OFF_PATTERNS = (
@@ -310,13 +341,15 @@ def strip_leading_subject_line(body: str) -> str:
 
 
 _EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
-_URL_RE = re.compile(r"https?://\S+", re.I)
 _PHONE_RE = re.compile(r"(\+\d[\d\s-]{6,}\d)")
 
 
 def strip_trailing_contact_block(body: str) -> str:
     if not (body or "").strip():
         return body or ""
+    ident = _signature_profile()
+    signature_name = ident["name"].lower()
+    signature_url = ident["url"].lower().rstrip("/")
     lines = body.rstrip().split("\n")
     while lines:
         last_raw = lines[-1]
@@ -327,13 +360,13 @@ def strip_trailing_contact_block(body: str) -> str:
         last_lower = last.lower()
 
         is_contact = False
-        if last_lower in {"razeen h"}:
+        if signature_name and last_lower == signature_name:
             is_contact = True
         if _EMAIL_RE.search(last):
             is_contact = True
         if _PHONE_RE.search(last):
             is_contact = True
-        if _URL_RE.search(last) and ("portfolio" in last_lower or "vercel.app" in last_lower):
+        if signature_url and signature_url in last_lower:
             is_contact = True
 
         if is_contact:
@@ -352,10 +385,36 @@ def _ollama_body(
     config: dict,
     logger: logging.Logger,
     ollama_state: dict | None,
+    cancel_event: threading.Event | None = None,
 ) -> str | None:
+    if cancel_event is not None and cancel_event.is_set():
+        return None
     payload = {"model": config["ollama_model"], "prompt": prompt, "stream": False}
+    session = requests.Session()
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["resp"] = session.post(url, json=payload, timeout=120)
+        except Exception as exc:  # noqa: BLE001
+            box["exc"] = exc
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    while worker.is_alive():
+        if cancel_event is not None and cancel_event.is_set():
+            session.close()
+            worker.join(timeout=0.2)
+            return None
+        worker.join(0.25)
+    if cancel_event is not None and cancel_event.is_set():
+        return None
+
     try:
-        resp = requests.post(url, json=payload, timeout=120)
+        exc = box.get("exc")
+        if exc is not None:
+            raise exc
+        resp = box["resp"]
         resp.raise_for_status()
         data = resp.json()
         body = (data.get("response") or "").strip()[:BODY_MAX_CHARS]
@@ -366,6 +425,8 @@ def _ollama_body(
             ollama_state["empty_body_warned"] = True
         return build_fallback_application_body(company, role, name, max_chars=BODY_MAX_CHARS)
     except requests.RequestException as e:
+        if cancel_event is not None and cancel_event.is_set():
+            return None
         if ollama_state is not None and not ollama_state.get("ollama_unreachable_warned"):
             logger.warning("Ollama request failed (%s); using template email body.", e)
             ollama_state["ollama_unreachable_warned"] = True
@@ -382,6 +443,7 @@ def generate_body(
     config: dict,
     logger: logging.Logger,
     ollama_state: dict | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> str | None:
     url = f"{config['ollama_base_url']}/api/generate"
     role_clean = _normalize_cell(role)
@@ -389,7 +451,7 @@ def generate_body(
     if is_cold_email(role_clean):
         logger.info("Cold email for %s (no role). Writing as an AI Full Stack Developer.", company_clean or "unnamed company")
         prompt = cold_prompt(company_clean, profile_text)
-        return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state)
+        return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state, cancel_event)
 
     has_jd = bool((job_description or "").strip())
     has_key_skills = bool((key_skills or "").strip())
@@ -451,7 +513,7 @@ Use this candidate profile to personalize the email:
 Candidate profile:
 {profile_text}"""
 
-    return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state)
+    return _ollama_body(url, prompt, company, role, "", config, logger, ollama_state, cancel_event)
 
 
 def build_and_send(

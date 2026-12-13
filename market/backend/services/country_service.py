@@ -4,6 +4,8 @@ from backend.models.schemas import CountryIn
 from backend.repositories import countries_repo
 from backend.textutil import clip, norm_key
 
+MAX_COUNTRIES = 3
+
 
 def list_countries(user_id: str) -> list[dict]:
     return countries_repo.list_for_user(user_id)
@@ -25,6 +27,8 @@ def _reject_duplicate(user_id: str, label: str, ignore_id: str = "") -> None:
 
 def create(user_id: str, body: CountryIn) -> dict:
     label, location_line, phone = _clean(body)
+    if len(countries_repo.list_for_user(user_id)) >= MAX_COUNTRIES:
+        raise ValueError(f"You can target up to {MAX_COUNTRIES} countries. Remove one before adding another.")
     _reject_duplicate(user_id, label)
     return countries_repo.create(user_id, label, location_line, phone)
 

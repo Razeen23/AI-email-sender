@@ -116,6 +116,12 @@ export default function Profile() {
     setProfile((current) => ({ ...current, experience: current.experience.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
   const setProject = (id: string, patch: Partial<Project>) =>
     setProfile((current) => ({ ...current, projects: current.projects.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
+  const moveToProjects = (entry: Experience) =>
+    setProfile((current) => ({
+      ...current,
+      experience: current.experience.filter((item) => item.id !== entry.id),
+      projects: [...current.projects, { id: entry.id, name: entry.title, tech: "", bullets: entry.bullets }],
+    }));
   const setEducation = (id: string, patch: Partial<Education>) =>
     setProfile((current) => ({ ...current, education: current.education.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
 
@@ -222,31 +228,46 @@ export default function Profile() {
             Add role
           </button>
         </div>
-        {profile.experience.map((item) => (
-          <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3">
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <input className="field" placeholder="Title" value={item.title} onChange={(event) => setExperience(item.id, { title: event.target.value })} />
-              <input className="field" placeholder="Company" value={item.company} onChange={(event) => setExperience(item.id, { company: event.target.value })} />
-              <input className="field" placeholder="Dates" value={item.dates} onChange={(event) => setExperience(item.id, { dates: event.target.value })} />
-              <input className="field" placeholder="Location" value={item.location} onChange={(event) => setExperience(item.id, { location: event.target.value })} />
+        <p className="text-sm text-slate-500">One entry per job. Add projects in the Projects section below.</p>
+        {profile.experience.map((item, index) => {
+          const looksLikeProject = index > 0 && !item.company.trim() && !item.location.trim();
+          return (
+            <div key={item.id} className={`flex flex-col gap-3 rounded-xl border p-4 ${looksLikeProject ? "border-amber-300 bg-amber-50/40" : "border-slate-200"}`}>
+              {looksLikeProject && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-800">
+                  <span>This has no company, so it is probably a project, not a job.</span>
+                  <button type="button" className="btn-secondary" onClick={() => moveToProjects(item)}>
+                    Move to Projects
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <input className="field" placeholder="Title" value={item.title} onChange={(event) => setExperience(item.id, { title: event.target.value })} />
+                <input className="field" placeholder="Company" value={item.company} onChange={(event) => setExperience(item.id, { company: event.target.value })} />
+                <input className="field" placeholder="Dates" value={item.dates} onChange={(event) => setExperience(item.id, { dates: event.target.value })} />
+                <input className="field" placeholder="Location" value={item.location} onChange={(event) => setExperience(item.id, { location: event.target.value })} />
+              </div>
+              <textarea
+                className="field"
+                rows={3}
+                placeholder="What you did in this role, one bullet per line"
+                value={item.bullets.join("\n")}
+                onChange={(event) => setExperience(item.id, { bullets: event.target.value.split("\n") })}
+              />
+              <button type="button" className="btn-secondary w-fit" onClick={() => setProfile({ ...profile, experience: profile.experience.filter((entry) => entry.id !== item.id) })}>
+                Remove role
+              </button>
             </div>
-            <textarea
-              className="field"
-              rows={3}
-              placeholder="One bullet per line"
-              value={item.bullets.join("\n")}
-              onChange={(event) => setExperience(item.id, { bullets: event.target.value.split("\n") })}
-            />
-            <button type="button" className="btn-secondary w-fit" onClick={() => setProfile({ ...profile, experience: profile.experience.filter((entry) => entry.id !== item.id) })}>
-              Remove
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </section>
 
       <section className="card">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-semibold">Projects</h2>
+          <div className="flex flex-col gap-0.5">
+            <h2 className="font-semibold">Projects</h2>
+            <p className="text-sm text-slate-500">Any project, whether you built it at a job or on your own.</p>
+          </div>
           <button type="button" className="btn-secondary" onClick={() => setProfile({ ...profile, projects: [...profile.projects, { id: nid(), name: "", tech: "", bullets: [] }] })}>
             Add project
           </button>

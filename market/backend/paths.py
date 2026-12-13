@@ -39,6 +39,22 @@ def daily_cap() -> int:
         return 25
 
 
+def admin_email() -> str:
+    return os.environ.get("ADMIN_EMAIL", "").strip().lower()
+
+
+def admin_password() -> str:
+    return os.environ.get("ADMIN_PASSWORD", "")
+
+
+def upload_retention_days() -> int:
+    raw = os.environ.get("UPLOAD_RETENTION_DAYS", "30")
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 30
+
+
 def send_delay_seconds() -> int:
     raw = os.environ.get("SEND_DELAY_SECONDS", "10")
     try:

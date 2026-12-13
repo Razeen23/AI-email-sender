@@ -14,7 +14,7 @@ export default function Register() {
   const [busy, setBusy] = useState(false);
 
   if (!ready) return <p className="text-sm text-slate-500">Loading…</p>;
-  if (user) return <Navigate to="/" replace />;
+  if (user) return <Navigate to="/setup" replace />;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

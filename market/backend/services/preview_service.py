@@ -74,7 +74,7 @@ def preview(user_id: str, body: PreviewIn) -> list[dict]:
                 resume_id = resume_library_service.resolve_id(user_id, country["id"], "", job.get("resume_id"))
                 filename, _data = resume_library_service.attachment_for(user_id, resume_id)
                 pdf_ready = filename.lower().endswith(".pdf")
-            email = ai_service.write_email(profile=profile, country=country, job=job)
+            email = ai_service.write_email(profile=profile, country=country, job=job, user_id=user_id)
             if body.resume_mode == "generated":
                 generated = resume_service.generate(user_id, profile, country, job)
                 markdown = generated["markdown"]
